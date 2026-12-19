@@ -125,6 +125,22 @@ class BatchApkAutoDownloadTest {
     }
 
     @Test
+    fun `an older release of the newest version is not fetched again`() {
+        // The target keeps the newest release of each ABI, while every release is patchable
+        val newest = BundledAppTarget(
+            target = AppTarget(version = "20.0", versionCode = 202),
+            bundleUid = 0,
+            bundleName = "Test",
+            buildCodes = setOf(201, 202)
+        )
+        val current = item(BatchItemState.VERSION_MISMATCH, source = saved("20.0", versionCode = 201))
+
+        assertFalse(current.autoDownloadWanted(newest, canVerifySignature = true))
+        val unknown = item(BatchItemState.VERSION_MISMATCH, source = saved("20.0", versionCode = 200))
+        assertTrue(unknown.autoDownloadWanted(newest, canVerifySignature = true))
+    }
+
+    @Test
     fun `a READY app with the newest version is not downloaded again for a build code`() {
         // READY means one of the patches already accepts the build code, even if the catalog
         // carries another set for the same version

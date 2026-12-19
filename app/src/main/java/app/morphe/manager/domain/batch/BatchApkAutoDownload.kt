@@ -56,8 +56,8 @@ internal fun BatchPatchItem.autoDownload(
     if (ignoredVersion != null && newest?.target?.version == ignoredVersion) return AutoDownload.IGNORED_VERSION
 
     // Nothing names a version, so only an app without an APK has something to download
-    val target = newest?.target
-        ?: return if (state == BatchItemState.NEEDS_APK) AutoDownload.FETCH else AutoDownload.SKIP
+    newest ?: return if (state == BatchItemState.NEEDS_APK) AutoDownload.FETCH else AutoDownload.SKIP
+    val target = newest.target
 
     val source = source ?: return AutoDownload.FETCH
     val comparison = compareVersions(source.version, target.version)
@@ -75,5 +75,5 @@ internal fun BatchPatchItem.autoDownload(
     if (state != BatchItemState.VERSION_MISMATCH) return AutoDownload.SKIP
 
     val versionCode = source.versionCode ?: return AutoDownload.SKIP
-    return if (target.supports(target.version, versionCode)) AutoDownload.SKIP else AutoDownload.FETCH
+    return if (newest.supports(target.version, versionCode)) AutoDownload.SKIP else AutoDownload.FETCH
 }

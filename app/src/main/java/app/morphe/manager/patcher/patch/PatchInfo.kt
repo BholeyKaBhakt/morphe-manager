@@ -83,24 +83,8 @@ data class PatchInfo(
                         .toMap()
                         .toImmutableMap()
                         .takeIf { it.isNotEmpty() },
-                    versionCodes = compatibility.targets
-                        .mapNotNull { target ->
-                            val v = target.version ?: return@mapNotNull null
-                            val codes = target.buildCodesOrNull()?.toImmutableSet() ?: return@mapNotNull null
-                            v to codes
-                        }
-                        .toMap()
-                        .toImmutableMap()
-                        .takeIf { it.isNotEmpty() },
-                    abiVersionCodes = compatibility.targets
-                        .mapNotNull { target ->
-                            val v = target.version ?: return@mapNotNull null
-                            val codes = target.versionCodes?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                            v to codes.toImmutableMap()
-                        }
-                        .toMap()
-                        .toImmutableMap()
-                        .takeIf { it.isNotEmpty() },
+                    versionCodes = compatibility.targets.buildCodesByVersion()?.toImmutableMap(),
+                    abiVersionCodes = compatibility.targets.abiBuildCodesByVersion()?.toImmutableMap(),
                     formFactor = compatibility.formFactor,
                 )
             }
@@ -283,6 +267,41 @@ data class CompatiblePackage(
 
 /** Returns the union of all ABI-specific version codes, or null if none are declared. */
 fun AppTarget.buildCodesOrNull(): Set<Int>? = versionCodes?.values?.toSet()?.ifEmpty { null }
+
+/**
+ * The allowed version codes of each version these targets name, from every release of it a target
+ * declares. A version with a release that declares none takes any build, so it is left out. Null
+ * when no version is left.
+ */
+internal fun List<AppTarget>.buildCodesByVersion(): Map<String, ImmutableSet<Int>>? =
+    filter { it.version != null }
+        .groupBy { it.version!! }
+        .mapNotNull { (version, releases) ->
+            val codes = releases.map { it.buildCodesOrNull() ?: return@mapNotNull null }
+            version to codes.flatten().toImmutableSet()
+        }
+        .toMap()
+        .takeIf { it.isNotEmpty() }
+
+/**
+ * The version code of each ABI for each version these targets name. Where several releases of a
+ * version declare one ABI, the newest build, the one with the highest code, is kept. Null when no
+ * version declares any.
+ */
+internal fun List<AppTarget>.abiBuildCodesByVersion(): Map<String, ImmutableMap<SupportedAbi, Int>>? =
+    mapNotNull { target ->
+        val version = target.version ?: return@mapNotNull null
+        val codes = target.versionCodes?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        version to codes
+    }
+        .groupBy({ it.first }, { it.second })
+        .mapValues { (_, releases) ->
+            releases.flatMap { it.entries }
+                .groupBy({ it.key }, { it.value })
+                .mapValues { (_, codes) -> codes.max() }
+                .toImmutableMap()
+        }
+        .takeIf { it.isNotEmpty() }
 
 /**
  * Semantic UI hint produced by a typed patcher [PatchOption] subclass

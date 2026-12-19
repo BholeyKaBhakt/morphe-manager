@@ -45,10 +45,17 @@ data class BundledAppTarget(
     /** Whether the source this version comes from is set to use experimental app versions. */
     val experimentalEnabled: Boolean = false,
     /** How many patches the source has for this app, universal ones aside. */
-    val patchCount: Int = 0
+    val patchCount: Int = 0,
+    /**
+     * Allowed build codes for this version, from every release of it the patch bundle names, where
+     * [target] keeps only the newest of each ABI. Null means no constraint.
+     */
+    val buildCodes: Set<Int>? = target.versionCodes?.values?.toSet()?.ifEmpty { null }
 ) {
-    /** Allowed build codes for this version, sourced from the patch bundle. Null means no constraint. */
-    val buildCodes: Set<Int>? get() = target.versionCodes?.values?.toSet()?.ifEmpty { null }
+    /** Whether [version] built as [versionCode] is patchable here, as [AppTarget.supports] asks, but of every release. */
+    fun supports(version: String?, versionCode: Long?): Boolean =
+        target.version == null ||
+            target.version == version && (buildCodes == null || versionCode == null || versionCode.toInt() in buildCodes)
 
     /** Build code of this version for each ABI, as the patch bundle declares it. Null when it declares none. */
     val abiBuildCodes: Map<SupportedAbi, Int>? get() = target.versionCodes?.ifEmpty { null }
@@ -77,7 +84,7 @@ data class AbiBuild(val abi: String, val versionCode: Int)
  * is being asked of the APK, so anything passes.
  */
 fun List<BundledAppTarget>.patchableAt(version: String, versionCode: Long?): Boolean =
-    isEmpty() || any { it.target.supports(version, versionCode) }
+    isEmpty() || any { it.supports(version, versionCode) }
 
 /**
  * The installed APK as a source these targets accept, or null when they do not: the version it
@@ -256,8 +263,8 @@ class AppVersionCatalog(
         sourceOrder: Map<Int, Int>,
         experimentalEnabledUids: Set<String> = emptySet(),
     ): Map<String, List<BundledAppTarget>> {
-        // packageName → bundleUid → version → AppTarget
-        val targetsByPackage = mutableMapOf<String, MutableMap<Int, MutableMap<String, AppTarget>>>()
+        // packageName → bundleUid → version → AppTarget, with the build codes of every release of it
+        val targetsByPackage = mutableMapOf<String, MutableMap<Int, MutableMap<String, Pair<AppTarget, Set<Int>?>>>>()
         // packageName → bundleUid → version → the build it is for, null once several name it
         val versionBuilds = mutableMapOf<String, MutableMap<Int, MutableMap<String, FormFactor?>>>()
         // bundleUid → packageName → patches
@@ -289,7 +296,7 @@ class AppVersionCatalog(
                                 isExperimental = isExperimental,
                                 description = pkg.versionDescriptions?.get(version),
                                 minSdk = pkg.versionMinSdks?.get(version),
-                            )
+                            ) to pkg.versionCodes?.get(version)
                         }
                     }
                 }
@@ -306,8 +313,8 @@ class AppVersionCatalog(
                         val splitsBuilds = bundleInfo[uid]?.patches?.splitsBuildsOf(packageName) == true
                         val patchCount = patchCounts[uid]?.get(packageName) ?: 0
                         versionMap.values
-                            .sortedDescending()
-                            .map { target ->
+                            .sortedByDescending { it.first }
+                            .map { (target, buildCodes) ->
                                 BundledAppTarget(
                                     target = target,
                                     bundleUid = uid,
@@ -315,7 +322,8 @@ class AppVersionCatalog(
                                     formFactor = target.version?.let(builds::get),
                                     splitsBuilds = splitsBuilds,
                                     experimentalEnabled = uid.toString() in experimentalEnabledUids,
-                                    patchCount = patchCount
+                                    patchCount = patchCount,
+                                    buildCodes = buildCodes
                                 )
                             }
                     }
